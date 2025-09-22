@@ -16,7 +16,7 @@ import random
 
 # %%
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-EPOCHS = 10
+EPOCHS = 4
 BATCH_SIZE = 128
 SEED = 1992357
 
@@ -69,6 +69,7 @@ model = VAE(train_dataset.data[0, :, :].shape[0]).to(DEVICE)
 optimizer = optim.Adam(model.parameters(), lr=1e-3)
 # %%
 def loss_function(recon_x, x, mu, logvar):
+   
     BCE = F.binary_cross_entropy(recon_x, x.view(-1, 784), reduction='sum')
     KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())
 
@@ -98,13 +99,14 @@ for epoch in range(1, EPOCHS + 1):
     train(epoch)
 # %%
 # Random example picture 
-single_image = train_dataset.data[0, :, :].float().unsqueeze(0).to(DEVICE) 
-reconstruction, mu, logvar = model(single_image)
+single_image = train_dataset.data[1, :, :].float().unsqueeze(0).to(DEVICE) 
+with torch.no_grad():
+    reconstruction, mu, logvar = model(single_image)
 print(f"Original image shape: {single_image.shape}")
 print(f"Reconstruction shape: {reconstruction.shape}")
 reconstruction.view(28, 28).shape
 # %%
-plt.imshow(reconstruction.cpu().detach().view(28, 28))
+plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="grey")
 # %%
-plt.imshow(train_dataset.data[0, :, :])
+plt.imshow(train_dataset.data[1, :, :], cmap="grey")
 # %%
