@@ -39,7 +39,7 @@ def bce_loss_function(recon_x, x, mu, logvar):
 
 def mse_loss_function(recon_x, x, mu, logvar):
     KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())
-    MSE = F.mse_loss(recon_x, x.view(-1, 784)) 
+    MSE = F.mse_loss(recon_x, x.view(-1, 784), reduction='sum') 
     
     return MSE + KLD
 

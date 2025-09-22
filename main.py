@@ -38,26 +38,66 @@ model = VAE(train_dataset.data[0, :, :].shape[0]).to(DEVICE)
 optimizer = optim.Adam(model.parameters(), lr=1e-3)
 
 # %%
-if __name__ == "__main__":
-    for epoch in range(1, EPOCHS + 1):
-        train(epoch, model, train_loader, DEVICE, optimizer, loss_function="mse")
-    
-    single_image = train_dataset.data[1, :, :].float().unsqueeze(0).to(DEVICE) 
-    with torch.no_grad():
-        reconstruction, mu, logvar = model(single_image)
-    print(f"Original image shape: {single_image.shape}")
-    print(f"Reconstruction shape: {reconstruction.shape}")
-    
-    plt.figure(figsize=(10, 4))
-    plt.subplot(1, 2, 1)
-    plt.imshow(train_dataset.data[1, :, :], cmap="grey")
-    plt.title("Original")
-    plt.subplot(1, 2, 2)
-    plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="grey")
-    plt.title("Reconstruction")
-    plt.show()
+for epoch in range(1, EPOCHS + 1):
+    train(epoch, model, train_loader, DEVICE, optimizer, loss_function="mse")
+
 # %%
-# Lol funny to run the above and see how crazy blurry the reconstruction is with
-# loss_function="mse" compared to loss_function="bce"
+test_image = test_dataset[1][0].unsqueeze(0).to(DEVICE)
+
+with torch.no_grad():
+    reconstruction, mu, logvar = model(test_image)
+
+plt.figure(figsize=(12, 4))
+plt.subplot(1, 3, 1)
+plt.imshow(test_image.squeeze().cpu(), cmap="gray")
+plt.title(f"Original Test Image)")
+plt.axis('off')
+
+plt.subplot(1, 3, 2)
+plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="gray")
+plt.title("VAE Reconstruction")
+plt.axis('off')
+
+plt.subplot(1, 3, 3)
+diff = torch.abs(test_image.squeeze().cpu() - reconstruction.cpu().detach().view(28, 28))
+plt.imshow(diff, cmap="hot")
+plt.title("Absolute Difference")
+plt.axis('off')
+
+plt.tight_layout()
+plt.show()
+
+
 # %%
+for epoch in range(1, EPOCHS + 1):
+    train(epoch, model, train_loader, DEVICE, optimizer, loss_function="bce")
+
+# %%
+test_image = test_dataset[1][0].unsqueeze(0).to(DEVICE)
+
+with torch.no_grad():
+    reconstruction, mu, logvar = model(test_image)
+
+plt.figure(figsize=(12, 4))
+plt.subplot(1, 3, 1)
+plt.imshow(test_image.squeeze().cpu(), cmap="gray")
+plt.title(f"Original Test Image)")
+plt.axis('off')
+
+plt.subplot(1, 3, 2)
+plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="gray")
+plt.title("VAE Reconstruction")
+plt.axis('off')
+
+plt.subplot(1, 3, 3)
+diff = torch.abs(test_image.squeeze().cpu() - reconstruction.cpu().detach().view(28, 28))
+plt.imshow(diff, cmap="hot")
+plt.title("Absolute Difference")
+plt.axis('off')
+
+plt.tight_layout()
+plt.show()
+# %%
+# BCE does way better
+
 # %%
