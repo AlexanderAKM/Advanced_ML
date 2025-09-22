@@ -40,7 +40,7 @@ optimizer = optim.Adam(model.parameters(), lr=1e-3)
 # %%
 if __name__ == "__main__":
     for epoch in range(1, EPOCHS + 1):
-        train(epoch, model, train_loader, DEVICE, optimizer)
+        train(epoch, model, train_loader, DEVICE, optimizer, loss_function="mse")
     
     single_image = train_dataset.data[1, :, :].float().unsqueeze(0).to(DEVICE) 
     with torch.no_grad():
@@ -56,4 +56,8 @@ if __name__ == "__main__":
     plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="grey")
     plt.title("Reconstruction")
     plt.show()
+# %%
+# Lol funny to run the above and see how crazy blurry the reconstruction is with
+# loss_function="mse" compared to loss_function="bce"
+# %%
 # %%

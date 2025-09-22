@@ -30,21 +30,31 @@ class VAE(nn.Module):
         z = self.reparametrize(mu, logvar)
         return self.decode(z), mu, logvar
 
-def loss_function(recon_x, x, mu, logvar):
-   
+def bce_loss_function(recon_x, x, mu, logvar):
+
     BCE = F.binary_cross_entropy(recon_x, x.view(-1, 784), reduction='sum')
     KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())
 
     return BCE + KLD
+
+def mse_loss_function(recon_x, x, mu, logvar):
+    KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())
+    MSE = F.mse_loss(recon_x, x.view(-1, 784)) 
+    
+    return MSE + KLD
+
 # %%
-def train(epoch, model, train_loader, device, optimizer):
+def train(epoch, model, train_loader, device, optimizer, loss_function = "mse"):
     model.train()
     train_loss = 0
     for batch_idx, (data, _) in enumerate(train_loader):
         data = data.to(device)
         optimizer.zero_grad()
         recon_batch, mu, logvar = model(data)
-        loss = loss_function(recon_batch, data, mu, logvar)
+        if loss_function == "bce":
+            loss = bce_loss_function(recon_batch, data, mu, logvar)
+        if loss_function == "mse":
+            loss = mse_loss_function(recon_batch, data, mu, logvar)
         loss.backward()
         train_loss += loss.item()
         optimizer.step()
