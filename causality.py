@@ -2,14 +2,30 @@
 from dowhy import CausalModel
 import dowhy.datasets
 import matplotlib.pyplot as plt
+import networkx as nx
+import pandas as pd
+import numpy as np
+
 # %%
-data = dowhy.datasets.linear_dataset(
-    beta=10,
-    num_common_causes=5,
-    num_instruments=2,
-    num_samples=10000
+np.random.seed(0)
+N = 1000
+weather = np.random.binomial(1, 0.5, N)
+umbrella = (weather + np.random.binomial(1, 0.1, N)) > 0
+wetground = (weather | umbrella.astype(int)).astype(int)
+# %%
+data = pd.DataFrame({"Weather": weather, "Umbrella": umbrella.astype(int), "WetGround": wetground})
+data
+# %%
+model = CausalModel(
+    data=data,
+    treatment="Umbrella",
+    outcome="WetGround",
+    common_causes=["Weather"]  
 )
+model.view_model()
+
 # %%
-plt.hist(data["df"]["y"], 50)
-data["df"].describe()
+identified_estimand = model.identify_effect()
+estimate = model.estimate_effect(identified_estimand, method_name="backdoor.propensity_score_matching")
+print(estimate)
 # %%
