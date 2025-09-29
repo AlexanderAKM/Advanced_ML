@@ -33,15 +33,22 @@ import pandas as pd
 import numpy as np
 
 # %%
+# Example of how an umbrella and the ground being wet correlate a lot
+# But have at the maximum a very tiny causal effect of rain dripping from the umbrella.
 np.random.seed(0)
-N = 1000
-weather = np.random.binomial(1, 0.5, N)
-umbrella = (weather + np.random.binomial(1, 0.1, N)) > 0
-wetground = (weather | umbrella.astype(int)).astype(int)
-# %%
+N = 2000
+weather = np.random.binomial(1, 0.3, N) # 30 % chance of rain
+umbrella_prob = 0.1 + 0.7 * weather
+umbrella = np.random.binomial(1, umbrella_prob, N)
+
+wet_from_weather = weather
+wet_from_umbrella = np.random.binomial(1, 0.1 * umbrella, N)
+wetground = ((wet_from_weather == 1) | (wet_from_umbrella == 1)).astype(int)
 data = pd.DataFrame({"Weather": weather, "Umbrella": umbrella.astype(int), "WetGround": wetground})
-data
-# %%
+
+corr_umbrella_wet = data[["Umbrella", "WetGround"]].corr()
+corr_umbrella_wet
+
 model = CausalModel(
     data=data,
     treatment="Umbrella",
@@ -50,8 +57,27 @@ model = CausalModel(
 )
 model.view_model()
 
-# %%
 identified_estimand = model.identify_effect()
+print(identified_estimand)
+
 estimate = model.estimate_effect(identified_estimand, method_name="backdoor.propensity_score_matching")
-print(estimate)
+print(estimate.value)
+# %%
+# Trying to understand causal ML more and how causal networks
+# are formed.
+from causallearn.search.ConstraintBased.PC import pc
+from causallearn.utils.cit import chisq, fisherz
+import numpy as np
+# %%
+np.random.seed(42)
+N = 1000
+# %%
+x1 = np.random.normal(0, 1, N)
+x2 = 2 * x1 + np.random.normal(0, 0.5, N)
+x3 = 1.5 * x1 + 0.8 * x2 + np.random.normal(0, 0.3, N)
+
+data = np.column_stack([x1, x2, x3])
+
+cg = pc(data, alpha=0.05, indep_test=fisherz)
+print(cg.G)
 # %%
