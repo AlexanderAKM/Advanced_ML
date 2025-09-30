@@ -1,4 +1,5 @@
 from VAE import VAE, vae_loss
+from beta_VAE import beta_vae_loss, BetaVAE
 import torch.optim as optim
 from torchvision import datasets, transforms
 import torch
@@ -6,7 +7,7 @@ import matplotlib.pyplot as plt
 import os
 
 
-def save_results(epoch_losses, model, train_loader, input_dim, device, results_dir="results"):
+def save_results(epoch_losses, model, train_loader, input_dim, device, results_dir, model_name):
     os.makedirs(results_dir, exist_ok=True)
 
     # Training loss curve
@@ -16,7 +17,7 @@ def save_results(epoch_losses, model, train_loader, input_dim, device, results_d
     plt.xlabel("Epoch")
     plt.ylabel("Average Loss")
     plt.grid(True)
-    plt.savefig(os.path.join(results_dir, "training_loss.png"))
+    plt.savefig(os.path.join(results_dir, f"{model_name}_training_loss.png"))
     plt.close()
 
     # Reconstruction examples
@@ -40,15 +41,16 @@ def save_results(epoch_losses, model, train_loader, input_dim, device, results_d
         plt.axis("off")
 
     plt.suptitle("Top: Original | Bottom: Reconstruction", fontsize=14)
-    plt.savefig(os.path.join(results_dir, "reconstructions.png"))
+    plt.savefig(os.path.join(results_dir, f"{model_name}_reconstructions.png"))
     plt.close()
 
 
 def main():
+    results_dir = "results"
     # Hyperparameters
     input_dim = 784
     hidden_dim = 400
-    latent_dim = 20
+    latent_dim = 32
     batch_size = 128
     epochs = 10
     learning_rate = 1e-3
@@ -63,7 +65,7 @@ def main():
 
     # Model, optimizer, and loss function
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = VAE(input_dim, hidden_dim, latent_dim).to(device)
+    model = BetaVAE(input_dim, hidden_dim, latent_dim).to(device)
     optimizer = optim.Adam(model.parameters(), lr=learning_rate)
 
     # Training loop
@@ -74,7 +76,7 @@ def main():
             data = data.to(device).view(-1, input_dim)
             optimizer.zero_grad()
             recon_batch, mu, logvar = model(data)
-            loss = vae_loss(recon_batch, data, mu, logvar)
+            loss = beta_vae_loss(recon_batch, data, mu, logvar)
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
@@ -84,7 +86,10 @@ def main():
         print(f"Epoch {epoch+1}/{epochs} - Avg Loss: {avg_loss:.4f}")
 
     # Save results
-    save_results(epoch_losses, model, train_loader, input_dim, device)
+    if model.__class__.__name__ == "BetaVAE":
+        save_results(epoch_losses, model, train_loader, input_dim, device, results_dir, "beta_vae")
+    else:
+        save_results(epoch_losses, model, train_loader, input_dim, device, results_dir, "vae")
 
 
 if __name__ == '__main__':
