@@ -1,5 +1,5 @@
-from VAE import VAE, vae_loss
-from beta_VAE import beta_vae_loss, BetaVAE
+from models.VAE import VAE, vae_loss
+from models.beta_VAE import beta_vae_loss, BetaVAE
 import torch.optim as optim
 from torchvision import datasets, transforms
 import torch
@@ -47,6 +47,7 @@ def save_results(epoch_losses, model, train_loader, input_dim, device, results_d
 
 def main():
     results_dir = "results"
+
     # Hyperparameters
     input_dim = 784
     hidden_dim = 400
@@ -56,16 +57,12 @@ def main():
     learning_rate = 1e-3
 
     # Data loading
-    train_dataset = datasets.MNIST(
-        root='./data', train=True,
-        transform=transforms.ToTensor(),
-        download=True
-    )
+    train_dataset = datasets.MNIST(root='../data', train=True, transform=transforms.ToTensor(), download=True)
     train_loader = torch.utils.data.DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
 
     # Model, optimizer, and loss function
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = BetaVAE(input_dim, hidden_dim, latent_dim).to(device)
+    model = VAE(input_dim, hidden_dim, latent_dim).to(device)
     optimizer = optim.Adam(model.parameters(), lr=learning_rate)
 
     # Training loop
@@ -76,7 +73,7 @@ def main():
             data = data.to(device).view(-1, input_dim)
             optimizer.zero_grad()
             recon_batch, mu, logvar = model(data)
-            loss = beta_vae_loss(recon_batch, data, mu, logvar)
+            loss = vae_loss(recon_batch, data, mu, logvar)
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
