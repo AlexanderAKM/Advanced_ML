@@ -1,3 +1,7 @@
+# Gotten directly from https://github.com/pytorch/examples/blob/main/vae/main.py
+# But made a bit more flexible
+
+
 import torch
 import torch.nn as nn
 from torch.nn import functional as F

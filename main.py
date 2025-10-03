@@ -1,6 +1,4 @@
 # Interactive python script to get an understanding of VAE's, they're actually really simple it seems coding-wise
-# Gotten directly from https://github.com/pytorch/examples/blob/main/vae/main.py
-# But made a bit more flexible
 
 # %%
 import torch
@@ -42,6 +40,14 @@ for epoch in range(1, EPOCHS + 1):
     train(epoch, model, train_loader, DEVICE, optimizer, loss_function="mse")
 
 # %%
+# Simple model saving - just save the whole model
+torch.save(model, 'models/vae_model.pth')
+print("Model saved!")
+
+model = torch.load('models/vae_model.pth', map_location=DEVICE, weights_only=False)
+model.eval()
+
+# %%
 test_image = test_dataset[1][0].unsqueeze(0).to(DEVICE)
 
 with torch.no_grad():
@@ -66,7 +72,6 @@ plt.axis('off')
 
 plt.tight_layout()
 plt.show()
-
 
 # %%
 for epoch in range(1, EPOCHS + 1):
