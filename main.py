@@ -5,11 +5,13 @@ import torch
 import torch.utils.data
 from torch import optim
 from torchvision import datasets, transforms
+from torch.nn import functional as F
 import matplotlib.pyplot as plt
 import numpy as np
 import random
 
 from vae_utils import VAE, train
+
 
 # %%
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -103,6 +105,43 @@ plt.axis('off')
 plt.tight_layout()
 plt.show()
 # %%
-# BCE does way better
+# Working on implementing the idea. So roughly:
+# for i in range(len(eval_dataset)):
+#   latent variables <- encoder(image)
+#   Reconstruction score baseline[i] <- decoder(sample(latent variables))
+#   Reconstruction mean ablation[i] <- decoder(mean)
+#   for j in range(len(latent_space)):
+#       Reconstruction score intervention[i][j] <- decoder(sample(latent variables[set i to mean]))
+# TODO: Introduce BCE and SSIM scores as well
+
+recon_sample = []
+recon_mean = []
+recon_intervention = []
+model.eval()
+
+for i, image in enumerate(test_dataset.data[:10]):
+    image = image.float().unsqueeze(0).to(DEVICE) / 255.0  
+    
+    recon_sample_image, z, mu, logvar = model(image)
+    recon_mean_image = model.decode(mu)
+    
+    sample_error = F.mse_loss(recon_sample_image, image.view(-1, 784), reduction='mean').item()
+    mean_error = F.mse_loss(recon_mean_image, image.view(-1, 784), reduction='mean').item()
+    
+    recon_sample.append(sample_error)
+    recon_mean.append(mean_error)
+    
+    intervention_errors = []
+    for j in range(mu.shape[1]):  
+        copy_z = z.clone()  
+        copy_z[0, j] = mu[0, j]  
+        recon_intervention_image = model.decode(copy_z)
+        
+        intervention_error = F.mse_loss(recon_intervention_image, image.view(-1, 784), reduction='mean').item()
+        intervention_errors.append(intervention_error)
+    
+    recon_intervention.append(intervention_errors)
+
+recon_sample, recon_mean, recon_intervention
 
 # %%

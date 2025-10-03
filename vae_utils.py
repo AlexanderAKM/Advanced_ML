@@ -32,7 +32,7 @@ class VAE(nn.Module):
     def forward(self, x):
         mu, logvar = self.encode(x.view(-1, 784))
         z = self.reparametrize(mu, logvar)
-        return self.decode(z), mu, logvar
+        return self.decode(z), z, mu, logvar
 
 def bce_loss_function(recon_x, x, mu, logvar):
 
