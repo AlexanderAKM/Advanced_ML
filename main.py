@@ -2,31 +2,24 @@
 
 # %%
 import torch
+from torch.optim.lr_scheduler import ReduceLROnPlateau
 import torch.utils.data
 from torch import optim
 from torchvision import datasets, transforms
 from torch.nn import functional as F
 import matplotlib.pyplot as plt
 import numpy as np
-import random
+import pandas as pd
 
-from vae_utils import VAE, train
+from vae_utils import VAE, ConvVAE, train
+from utils import plot_example
 
 
 # %%
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 EPOCHS = 10
-BATCH_SIZE = 128
-SEED = 1992357
+BATCH_SIZE = 256
 
-# Set random seeds for reproducibility
-torch.manual_seed(SEED)
-torch.cuda.manual_seed(SEED)
-torch.cuda.manual_seed_all(SEED)  
-np.random.seed(SEED)
-random.seed(SEED)
-torch.backends.cudnn.deterministic = True
-torch.backends.cudnn.benchmark = False
 # %%
 train_dataset = datasets.MNIST("../data", train=True, download=True, transform=transforms.ToTensor())
 test_dataset = datasets.MNIST("../data", train=False, download=True, transform=transforms.ToTensor())
@@ -42,74 +35,16 @@ for epoch in range(1, EPOCHS + 1):
     train(epoch, model, train_loader, DEVICE, optimizer, loss_function="bce")
 
 # %%
-len(test_dataset)
-# %%
-# Simple model saving - just save the whole model
-torch.save(model, 'models/vae_model.pth')
-print("Model saved!")
-
-model = torch.load('models/vae_model.pth', map_location=DEVICE, weights_only=False)
-model.eval()
+# Saving and loading model
+torch.save(model, "models/mnist_vae_model.pth")
+model = torch.load('models/mnist_vae_model.pth', map_location=DEVICE, weights_only=False)
 
 # %%
-test_image = test_dataset[1][0].unsqueeze(0).to(DEVICE)
-
-with torch.no_grad():
-    reconstruction, z, mu, logvar = model(test_image)
-
-plt.figure(figsize=(12, 4))
-plt.subplot(1, 3, 1)
-plt.imshow(test_image.squeeze().cpu(), cmap="gray")
-plt.title(f"Original Test Image)")
-plt.axis('off')
-
-plt.subplot(1, 3, 2)
-plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="gray")
-plt.title("VAE Reconstruction")
-plt.axis('off')
-
-plt.subplot(1, 3, 3)
-diff = torch.abs(test_image.squeeze().cpu() - reconstruction.cpu().detach().view(28, 28))
-plt.imshow(diff, cmap="hot")
-plt.title("Absolute Difference")
-plt.axis('off')
-
-plt.tight_layout()
-plt.show()
-
+# Plotting test example
+plot_example(test_dataset, DEVICE, model)
 # %%
-for epoch in range(1, EPOCHS + 1):
-    train(epoch, model, train_loader, DEVICE, optimizer, loss_function="bce")
-
-# %%
-test_image = test_dataset[1][0].unsqueeze(0).to(DEVICE)
-
-with torch.no_grad():
-    reconstruction, mu, logvar = model(test_image)
-
-plt.figure(figsize=(12, 4))
-plt.subplot(1, 3, 1)
-plt.imshow(test_image.squeeze().cpu(), cmap="gray")
-plt.title(f"Original Test Image)")
-plt.axis('off')
-
-plt.subplot(1, 3, 2)
-plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="gray")
-plt.title("VAE Reconstruction")
-plt.axis('off')
-
-plt.subplot(1, 3, 3)
-diff = torch.abs(test_image.squeeze().cpu() - reconstruction.cpu().detach().view(28, 28))
-plt.imshow(diff, cmap="hot")
-plt.title("Absolute Difference")
-plt.axis('off')
-
-plt.tight_layout()
-plt.show()
-# %%
-# Working on implementing the idea. So roughly:
-# TODO: Should we do another loop where we do multiple samples per latent space?
-# TODO: Otherwise it might not be robust enough?
+# WORKING VERSION OF INTERVENTION 
+#  
 # for i in range(len(eval_dataset)):
 #   latent variables <- encoder(image)
 #   Reconstruction score baseline[i] <- decoder(sample(latent variables))
@@ -148,8 +83,6 @@ for i, image in enumerate(test_dataset.data[:100]):
     
     recon_intervention.append(intervention_errors)
 
-# %%
-import pandas as pd
 df = pd.DataFrame(recon_intervention)
 print(np.mean(recon_sample), np.mean(recon_mean))
 
@@ -157,48 +90,24 @@ for i in range(20):
     print(np.mean(df.iloc[:, i]))
 
 # %%
+# Now for FashionMNIST
 train_FMNIST = datasets.FashionMNIST("../data", train=True, download=True, transform=transforms.ToTensor())
 test_FMNIST = datasets.FashionMNIST("../data", train=False, download=True, transform=transforms.ToTensor())
 train_loader_FMNIST = torch.utils.data.DataLoader(train_FMNIST, batch_size=BATCH_SIZE, shuffle=True)
 test_loader_FMNIST = torch.utils.data.DataLoader(test_FMNIST, batch_size=BATCH_SIZE, shuffle=False)
-
 
 # %%
 fmnist_model = VAE(train_FMNIST.data[0, :, :].shape[0]).to(DEVICE)
 optimizer = optim.Adam(fmnist_model.parameters(), lr=1e-3)
 
 # %%
-for epoch in range(1, 15):
+for epoch in range(1, EPOCHS + 1):
     train(epoch, fmnist_model, train_loader_FMNIST, DEVICE, optimizer, loss_function="bce")
 
 # %%
-torch.save(fmnist_model, "models/fmnist_model.pth")
-
+torch.save(fmnist_model, "models/fmnist_vae_model.pth")
 # %%
-test_image = test_FMNIST[1][0].unsqueeze(0).to(DEVICE)
-
-with torch.no_grad():
-    reconstruction, z, mu, logvar = fmnist_model(test_image)
-
-plt.figure(figsize=(12, 4))
-plt.subplot(1, 3, 1)
-plt.imshow(test_image.squeeze().cpu(), cmap="gray")
-plt.title(f"Original Test Image)")
-plt.axis('off')
-
-plt.subplot(1, 3, 2)
-plt.imshow(reconstruction.cpu().detach().view(28, 28), cmap="gray")
-plt.title("VAE Reconstruction")
-plt.axis('off')
-
-plt.subplot(1, 3, 3)
-diff = torch.abs(test_image.squeeze().cpu() - reconstruction.cpu().detach().view(28, 28))
-plt.imshow(diff, cmap="hot")
-plt.title("Absolute Difference")
-plt.axis('off')
-
-plt.tight_layout()
-plt.show()
+plot_example(test_FMNIST, DEVICE, fmnist_model)
 
 # %%
 
@@ -208,7 +117,7 @@ recon_intervention = []
 all_logvars = []
 fmnist_model.eval()
 
-for i, image in enumerate(test_FMNIST.data[:10000]):
+for i, image in enumerate(test_FMNIST.data[:100]):
     image = image.float().unsqueeze(0).to(DEVICE) / 255.0  
     
     recon_sample_image, z, mu, logvar = fmnist_model(image)
@@ -232,12 +141,24 @@ for i, image in enumerate(test_FMNIST.data[:10000]):
     
     recon_intervention.append(intervention_errors)
 
-# %%
-import pandas as pd
 df = pd.DataFrame(recon_intervention)
 print(np.mean(recon_sample), np.mean(recon_mean))
 
 for i in range(20):
     print(np.mean(df.iloc[:, i]))
 
+# %%
+# Now we're trying the better model with better training
+conv_model = ConvVAE(latent_dim=20, img_channels=1).to(DEVICE)
+optimizer = optim.Adam(conv_model.parameters(), lr=5e-4)
+scheduler = ReduceLROnPlateau(optimizer, patience=5, factor=0.5)
+# %%
+for epoch in range(1, 10):
+    beta = min(1.0, epoch / 10)
+    avg_loss, avg_recon, avg_kld = train(epoch=epoch, model=conv_model, train_loader=train_loader_FMNIST, beta=beta, loss_function="bce", optimizer=optimizer, device=DEVICE)
+    scheduler.step(avg_loss)
+
+torch.save(conv_model, "models/fmnist_convvae_model.pth")
+# %%
+plot_example(test_FMNIST, DEVICE, conv_model)
 # %%
