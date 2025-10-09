@@ -123,7 +123,7 @@ recon_mean = []
 recon_intervention = []
 model.eval()
 
-for i, image in enumerate(test_dataset.data[:10]):
+for i, image in enumerate(test_dataset.data[:100]):
     image = image.float().unsqueeze(0).to(DEVICE) / 255.0  
     
     recon_sample_image, z, mu, logvar = model(image)
@@ -147,5 +147,13 @@ for i, image in enumerate(test_dataset.data[:10]):
     recon_intervention.append(intervention_errors)
 
 recon_sample, recon_mean, recon_intervention
+
+
+# %%
+len(recon_sample)
+np.mean(recon_sample), np.mean(recon_mean), np.mean(recon_intervention)
+# %%
+for i in range(20):
+    print(np.mean(recon_intervention[i]))
 
 # %%
