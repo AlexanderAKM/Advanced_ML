@@ -39,8 +39,10 @@ optimizer = optim.Adam(model.parameters(), lr=1e-3)
 
 # %%
 for epoch in range(1, EPOCHS + 1):
-    train(epoch, model, train_loader, DEVICE, optimizer, loss_function="mse")
+    train(epoch, model, train_loader, DEVICE, optimizer, loss_function="bce")
 
+# %%
+len(test_dataset)
 # %%
 # Simple model saving - just save the whole model
 torch.save(model, 'models/vae_model.pth')
@@ -53,7 +55,7 @@ model.eval()
 test_image = test_dataset[1][0].unsqueeze(0).to(DEVICE)
 
 with torch.no_grad():
-    reconstruction, mu, logvar = model(test_image)
+    reconstruction, z, mu, logvar = model(test_image)
 
 plt.figure(figsize=(12, 4))
 plt.subplot(1, 3, 1)
@@ -106,6 +108,8 @@ plt.tight_layout()
 plt.show()
 # %%
 # Working on implementing the idea. So roughly:
+# TODO: Should we do another loop where we do multiple samples per latent space?
+# TODO: Otherwise it might not be robust enough?
 # for i in range(len(eval_dataset)):
 #   latent variables <- encoder(image)
 #   Reconstruction score baseline[i] <- decoder(sample(latent variables))

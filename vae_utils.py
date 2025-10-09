@@ -54,7 +54,7 @@ def train(epoch, model, train_loader, device, optimizer, loss_function = "mse"):
     for batch_idx, (data, _) in enumerate(train_loader):
         data = data.to(device)
         optimizer.zero_grad()
-        recon_batch, mu, logvar = model(data)
+        recon_batch, z, mu, logvar = model(data)
         if loss_function == "bce":
             loss = bce_loss_function(recon_batch, data, mu, logvar)
         if loss_function == "mse":
