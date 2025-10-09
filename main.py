@@ -15,7 +15,7 @@ from vae_utils import VAE, train
 
 # %%
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-EPOCHS = 4
+EPOCHS = 10
 BATCH_SIZE = 128
 SEED = 1992357
 
@@ -151,7 +151,7 @@ import pandas as pd
 df = pd.DataFrame(recon_intervention)
 print(np.mean(recon_sample), np.mean(recon_mean))
 
-for i in range(20):
+for i in range(5):
     print(np.mean(df.iloc[:, i]))
 
 # %%

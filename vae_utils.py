@@ -11,9 +11,9 @@ class VAE(nn.Module):
         super().__init__()
 
         self.layer1 = nn.Linear(dim_image ** 2, 400)
-        self.layer21 = nn.Linear(400, 20) # For mean
-        self.layer22 = nn.Linear(400, 20) # For variance
-        self.layer3 = nn.Linear(20, 400)
+        self.layer21 = nn.Linear(400, 5) # For mean
+        self.layer22 = nn.Linear(400, 5) # For variance
+        self.layer3 = nn.Linear(5, 400)
         self.layer4 = nn.Linear(400, dim_image ** 2)
 
     def encode(self, x):
