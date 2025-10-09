@@ -97,16 +97,6 @@ class ConvVAE(nn.Module):
         return reconstruction, z, mu, logvar
 
 def bce_loss_function(recon_x, x, mu, logvar, beta=1.0):
-    """
-    BCE loss with KLD regularization and optional beta weighting.
-    
-    Args:
-        recon_x: reconstructed images (any shape)
-        x: original images (any shape)
-        mu: latent mean
-        logvar: latent log-variance
-        beta: weight for KLD term (beta-VAE). Default 1.0 for standard VAE.
-    """
     # Flatten both to handle spatial (B,C,H,W) or flat (B,D) inputs
     BCE = F.binary_cross_entropy(recon_x.flatten(1), x.flatten(1), reduction='sum')
     
@@ -116,9 +106,6 @@ def bce_loss_function(recon_x, x, mu, logvar, beta=1.0):
     return BCE + beta * KLD
 
 def mse_loss_function(recon_x, x, mu, logvar, beta=1.0):
-    """
-    MSE loss with KLD regularization and optional beta weighting.
-    """
     KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())
     MSE = F.mse_loss(recon_x.flatten(1), x.flatten(1), reduction='sum') 
     
