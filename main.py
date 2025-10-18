@@ -7,7 +7,6 @@ import torch.utils.data
 from torch import optim
 from torchvision import datasets, transforms
 from torch.nn import functional as F
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -106,6 +105,7 @@ for epoch in range(1, EPOCHS + 1):
 
 # %%
 torch.save(fmnist_model, "models/fmnist_vae_model.pth")
+fmnist_model = torch.load("models/fmnist_vae_model.pth", map_location=DEVICE, weights_only=False)
 # %%
 plot_example(test_FMNIST, DEVICE, fmnist_model)
 
