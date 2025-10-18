@@ -45,10 +45,14 @@ datasets_to_compare = {
 
 print("\nDataset Diversity Comparison:")
 print("-" * 40)
+results = {}
 for name, ds in datasets_to_compare.items():
     div = analyze_dataset_diversity(ds, device=DEVICE, n_samples=1000)
     print(f"{name:15} {div:.4f}")
+    results[name] = div
 print("-" * 40)
+
+print(results)
 
 # %%
 model = VAE(train_dataset.data[0, :, :].shape[0]).to(DEVICE)
@@ -112,7 +116,24 @@ print(np.mean(recon_sample), np.mean(recon_mean))
 
 for i in range(20):
     print(np.mean(df.iloc[:, i]))
+    means_intervention_mnist = [np.mean(df.iloc[:, i]) for i in range(20)]
 
+# %%
+# Let's inspect the differences between the interventions of the different datasets
+mean_recon_sample_mnist = np.mean(recon_sample)
+mean_recon_mean_mnist = np.mean(recon_mean)
+diff_mean_mnist = mean_recon_sample_mnist - mean_recon_mean_mnist
+
+ratio_per_dim = [0] * 20
+for i in range(20):
+    ratio_per_dim[i] = (mean_recon_sample_mnist - means_intervention_mnist[i]) / diff_mean_mnist
+
+print(ratio_per_dim, sum(ratio_per_dim), sum([ratio_per_dim[i] > 0.075 for i in range(len(ratio_per_dim))]))
+# Looking how many dimensions contribute significantly more than 1/20th part of the reduction
+
+# Interestingly, here the sum of the ratios is higher than for fashionmnist,
+# could that be because this dataset is simpler so there is less interaction
+# in the latent space?
 # %%
 # Now for FashionMNIST
 train_FMNIST = datasets.FashionMNIST("../data", train=True, download=True, transform=transforms.ToTensor())
@@ -171,6 +192,25 @@ print(np.mean(recon_sample), np.mean(recon_mean))
 
 for i in range(20):
     print(np.mean(df.iloc[:, i]))
+    means_intervention_fmnist = [np.mean(df.iloc[:, i]) for i in range(20)]
+
+# %%
+# Let's inspect the differences between the interventions of the different datasets
+print(np.var(means_intervention_fmnist), np.var(means_intervention_mnist))
+mean_recon_sample_fmnist = np.mean(recon_sample)
+mean_recon_mean_fmnist = np.mean(recon_mean)
+diff_mean_fmnist = mean_recon_sample_fmnist - mean_recon_mean_fmnist
+
+ratio_per_dim = [0] * 20
+for i in range(20):
+    ratio_per_dim[i] = (mean_recon_sample_fmnist - means_intervention_fmnist[i]) / diff_mean_fmnist
+
+print(ratio_per_dim, sum(ratio_per_dim), sum([ratio_per_dim[i] > 0.075 for i in range(len(ratio_per_dim))]))
+
+# Actually really interesting to see that here we also see that there is interaction
+# in the dimensions which reduces reconstruction error, because in this case 
+# it's around 0.957 total explanation
+
 
 # %%
 # Now we're trying the better model with better training
