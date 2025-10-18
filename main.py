@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from vae_utils import VAE, ConvVAE, train
-from utils import plot_example
+from utils import plot_example, analyze_dataset_diversity
 
 
 # %%
@@ -25,6 +25,31 @@ test_dataset = datasets.MNIST("../data", train=False, download=True, transform=t
 
 train_loader = torch.utils.data.DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
 test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False)
+
+# %%
+# Dataset Diversity Analysis - higher score = more diverse dataset
+mnist_diversity = analyze_dataset_diversity(train_dataset, device=DEVICE, n_samples=1000)
+print(f"MNIST diversity: {mnist_diversity:.4f}")
+
+# %%
+# Compare 5 grayscale datasets
+from torchvision.datasets import Omniglot
+
+datasets_to_compare = {
+    'MNIST': datasets.MNIST("../data", train=True, download=True, transform=transforms.ToTensor()),
+    'FashionMNIST': datasets.FashionMNIST("../data", train=True, download=True, transform=transforms.ToTensor()),
+    'KMNIST': datasets.KMNIST("../data", train=True, download=True, transform=transforms.ToTensor()),
+    'EMNIST': datasets.EMNIST("../data", split='balanced', train=True, download=True, transform=transforms.ToTensor()),
+    'Omniglot': Omniglot("../data", background=True, download=True, transform=transforms.ToTensor())
+}
+
+print("\nDataset Diversity Comparison:")
+print("-" * 40)
+for name, ds in datasets_to_compare.items():
+    div = analyze_dataset_diversity(ds, device=DEVICE, n_samples=1000)
+    print(f"{name:15} {div:.4f}")
+print("-" * 40)
+
 # %%
 model = VAE(train_dataset.data[0, :, :].shape[0]).to(DEVICE)
 optimizer = optim.Adam(model.parameters(), lr=1e-3)
