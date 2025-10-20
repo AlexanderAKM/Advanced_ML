@@ -173,3 +173,35 @@ def train(epoch, model, train_loader, device, optimizer, loss_function="mse", be
             epoch, avg_loss, avg_recon, avg_kld, beta))
     
     return avg_loss, avg_recon, avg_kld
+
+def train_and_save_model(model, train_loader, device, save_path, epochs=10, lr=1e-3, loss_function="bce", beta=1.0, use_scheduler=False):
+    """Train a VAE model and save it.
+    
+    Args:
+        model: VAE or ConvVAE model
+        train_loader: DataLoader for training data
+        device: device to train on
+        save_path: path to save the model
+        epochs: number of training epochs
+        lr: learning rate
+        loss_function: "bce" or "mse"
+        beta: KLD weight (can be single value or "warmup" for gradual increase)
+        use_scheduler: whether to use ReduceLROnPlateau scheduler
+        verbose: whether to print progress
+    """
+    from torch import optim
+    from torch.optim.lr_scheduler import ReduceLROnPlateau
+    
+    optimizer = optim.Adam(model.parameters(), lr=lr)
+    scheduler = ReduceLROnPlateau(optimizer, patience=5, factor=0.5) if use_scheduler else None
+    
+    for epoch in range(1, epochs + 1):
+        current_beta = min(1.0, epoch / epochs) if beta == "warmup" else beta
+        avg_loss, avg_recon, avg_kld = train(epoch, model, train_loader, device, optimizer, loss_function, current_beta, verbose)
+        if scheduler:
+            scheduler.step(avg_loss)
+    
+    torch.save(model, save_path)
+    print(f"Model saved to {save_path}")
+    
+    return model

@@ -1,83 +1,76 @@
-# %% [markdown]
-# There are **two hypotheses** 
-# 1. Epistemic uncertainty: The encoder is uncertain about the input so the posterior is broad
-# and sampling gives different plausible outputs and when we average we get blurred reconstructions
-# 2. Likelihood mismatch: Apparently even when the latent is certain, the decoder is forced by its Gaussian assumption to "smear" fine details.
+'''
+There are **two hypotheses** 
+1. Epistemic uncertainty: The encoder is uncertain about the input so the posterior is broad
+and sampling gives different plausible outputs and when we average we get blurred reconstructions
+2. Likelihood mismatch: Apparently even when the latent is certain, the decoder is forced by its Gaussian assumption to "smear" fine details.
 
-# So, we think of the latent vector $z = (z_1, z_2, ..., z_d)$ as the variables of a structured causal model. Then we have two cases:
-# 1. The blur disappears when we fix/intervene on a certain latent $z_i$. Then the blur was caused by uncertainty in that latent. Supports 1.
-# 2. The blur persists even when latents are fixed gives support for hypothesis 2 as the decoder always seems to avergae.
+So, we think of the latent vector $z = (z_1, z_2, ..., z_d)$ as the variables of a structured causal model. Then we have two cases:
+1. The blur disappears when we fix/intervene on a certain latent $z_i$. Then the blur was caused by uncertainty in that latent. Supports 1.
+2. The blur persists even when latents are fixed gives support for hypothesis 2 as the decoder always seems to avergae.
 
-# **Methodology**
-# 1. Train a $\beta$-VAE so we get somewhat disentangled latents
-# 2. Pick a test input. We encode it and get $\mu, \sigma$ of latent disteribution
-# 3. Generate reconstructions multiple times by sampling $z \sim q(z|x)$. We measure blur by {idk?} ChatGPT says e.g., SSIM. This is the **baseline**.
-# 4. We do interventions where we replace one latent dimension with its mean value, decode again, generate multiple samples (only other latents)
-# and measure the blur again.
-# 5. Compare the blurs. If fixing that particular latent reduced the variance of reconstructions and sharpened things it's epistemic uncertainty.
+**Methodology**
+1. Train a $\beta$-VAE so we get somewhat disentangled latents
+2. Pick a test input. We encode it and get $\mu, \sigma$ of latent disteribution
+3. Generate reconstructions multiple times by sampling $z \sim q(z|x)$. We measure blur by {idk?} ChatGPT says e.g., SSIM. This is the **baseline**.
+4. We do interventions where we replace one latent dimension with its mean value, decode again, generate multiple samples (only other latents)
+and measure the blur again.
+5. Compare the blurs. If fixing that particular latent reduced the variance of reconstructions and sharpened things it's epistemic uncertainty.
 
-# We can repeat across different latents and different inputs. 
-# All in all, we might show that uncertainty in latents causes the bluriness. 
-# We can record three runs:
-# 1. baseline: sample $z \sim q(z|x)$ $k$ times -> decode -> compute sharpness + variance
-# 2. mean (ablation rather than intervention): set $z = \mu (x)$ -> decode once -> compute sharpness
-# 3. Counterfactual interventions: for each dim $i$, set $z_i =c$ (keep other dims sampled) -> decode $k$ times -> compute sharpness + variance
+We can repeat across different latents and different inputs. 
+All in all, we might show that uncertainty in latents causes the bluriness. 
+We can record three runs:
+1. baseline: sample $z \sim q(z|x)$ $k$ times -> decode -> compute sharpness + variance
+2. mean (ablation rather than intervention): set $z = \mu (x)$ -> decode once -> compute sharpness
+3. Counterfactual interventions: for each dim $i$, set $z_i =c$ (keep other dims sampled) -> decode $k$ times -> compute sharpness + variance
 
-# If the third increases sharpness and reduces variance significantly (for some $i$), that's evidence blur is caused by uncertainty in that factor
-# # %%
-from dowhy import CausalModel
-import dowhy.datasets
-import matplotlib.pyplot as plt
-import networkx as nx
+If the third increases sharpness and reduces variance significantly (for some $i$), that's evidence blur is caused by uncertainty in that factor
+'''
+
+import torch
+import torch.nn.functional as F
+import numpy as np
 import pandas as pd
-import numpy as np
 
-# %%
-# Example of how an umbrella and the ground being wet correlate a lot
-# But have at the maximum a very tiny causal effect of rain dripping from the umbrella.
-np.random.seed(0)
-N = 2000
-weather = np.random.binomial(1, 0.3, N) # 30 % chance of rain
-umbrella_prob = 0.1 + 0.7 * weather
-umbrella = np.random.binomial(1, umbrella_prob, N)
-
-wet_from_weather = weather
-wet_from_umbrella = np.random.binomial(1, 0.1 * umbrella, N)
-wetground = ((wet_from_weather == 1) | (wet_from_umbrella == 1)).astype(int)
-data = pd.DataFrame({"Weather": weather, "Umbrella": umbrella.astype(int), "WetGround": wetground})
-
-corr_umbrella_wet = data[["Umbrella", "WetGround"]].corr()
-corr_umbrella_wet
-
-model = CausalModel(
-    data=data,
-    treatment="Umbrella",
-    outcome="WetGround",
-    common_causes=["Weather"]  
-)
-model.view_model()
-
-identified_estimand = model.identify_effect()
-print(identified_estimand)
-
-estimate = model.estimate_effect(identified_estimand, method_name="backdoor.propensity_score_matching")
-print(estimate.value)
-# %%
-# Trying to understand causal ML more and how causal networks
-# are formed.
-from causallearn.search.ConstraintBased.PC import pc
-from causallearn.utils.cit import chisq, fisherz
-import numpy as np
-# %%
-np.random.seed(42)
-N = 1000
-# %%
-x1 = np.random.normal(0, 1, N)
-x2 = 2 * x1 + np.random.normal(0, 0.5, N)
-x3 = 1.5 * x1 + 0.8 * x2 + np.random.normal(0, 0.3, N)
-
-data = np.column_stack([x1, x2, x3])
-
-cg = pc(data, alpha=0.05, indep_test=fisherz)
-print(cg.G)
-# %%
+def run_intervention_analysis(model, dataset, device, n_samples=100):
+    """Run intervention analysis on VAE latent dimensions.
+    
+    Returns:
+        mean_recon_sample: mean reconstruction error with sampled z
+        mean_recon_mean: mean reconstruction error with mean z
+        means_intervention: list of mean reconstruction errors per intervention dimension
+        ratio_per_dim: ratio of error reduction per dimension
+    """
+    recon_sample, recon_mean, recon_intervention = [], [], []
+    model.eval()
+    
+    for i, image in enumerate(dataset.data[:n_samples]):
+        image = image.float().unsqueeze(0).to(device) / 255.0
+        
+        recon_sample_image, z, mu, logvar = model(image)
+        recon_mean_image = model.decode(mu)
+        
+        sample_error = F.mse_loss(recon_sample_image.flatten(1), image.flatten(1), reduction='mean').item()
+        mean_error = F.mse_loss(recon_mean_image.flatten(1), image.flatten(1), reduction='mean').item()
+        
+        recon_sample.append(sample_error)
+        recon_mean.append(mean_error)
+        
+        intervention_errors = []
+        for j in range(mu.shape[1]):
+            copy_z = z.clone()
+            copy_z[0, j] = mu[0, j]
+            recon_intervention_image = model.decode(copy_z)
+            intervention_error = F.mse_loss(recon_intervention_image.flatten(1), image.flatten(1), reduction='mean').item()
+            intervention_errors.append(intervention_error)
+        
+        recon_intervention.append(intervention_errors)
+    
+    df = pd.DataFrame(recon_intervention)
+    mean_recon_sample = np.mean(recon_sample)
+    mean_recon_mean = np.mean(recon_mean)
+    means_intervention = [np.mean(df.iloc[:, i]) for i in range(mu.shape[1])]
+    
+    diff_mean = mean_recon_sample - mean_recon_mean
+    ratio_per_dim = [(mean_recon_sample - means_intervention[i]) / diff_mean for i in range(len(means_intervention))]
+    
+    return mean_recon_sample, mean_recon_mean, means_intervention, ratio_per_dim 

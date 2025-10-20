@@ -51,7 +51,7 @@ def analyze_dataset_diversity(dataset, device='cuda', n_samples=1000):
             img = dataset[i][0]
             if img.shape[0] == 1:  # Convert grayscale to RGB
                 img = img.repeat(3, 1, 1)
-            img = F.interpolate(img.unsqueeze(0), size=(224, 224), mode='bilinear', align_corners=False).squeeze(0)
+            img = F.interpolate(img.unsqueeze(0), size=(224, 224)).squeeze(0) # Needs a batch dim
             img = normalize(img).unsqueeze(0).to(device)
             emb = model(img).squeeze().cpu().numpy()
             embeddings.append(emb)
@@ -59,9 +59,9 @@ def analyze_dataset_diversity(dataset, device='cuda', n_samples=1000):
     embeddings = np.array(embeddings)
     
     # Compute pairwise cosine distances
-    embeddings_norm = F.normalize(torch.from_numpy(embeddings), p=2, dim=1)
+    embeddings_norm = F.normalize(torch.from_numpy(embeddings)) # Uses Euclidean norm over columns
     similarity_matrix = torch.mm(embeddings_norm, embeddings_norm.t()).numpy()
-    upper_tri = np.triu_indices(n_samples, k=1)
+    upper_tri = np.triu_indices(n_samples, k=1) # Disregard main diagonal
     distances = 1 - similarity_matrix[upper_tri]
     
     # Return diversity score (mean distance)
