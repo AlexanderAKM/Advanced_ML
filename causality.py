@@ -43,8 +43,13 @@ def run_intervention_analysis(model, dataset, device, n_samples=100):
     recon_sample, recon_mean, recon_intervention = [], [], []
     model.eval()
     
-    for i, image in enumerate(dataset.data[:n_samples]):
-        image = image.float().unsqueeze(0).to(device) / 255.0
+    # Limit n_samples to dataset size
+    n_samples = min(n_samples, len(dataset))
+    
+    for i in range(n_samples):
+        # Get image using standard dataset indexing (works for all PyTorch datasets)
+        image, _ = dataset[i]
+        image = image.unsqueeze(0).to(device)
         
         recon_sample_image, z, mu, logvar = model(image)
         recon_mean_image = model.decode(mu)
@@ -71,6 +76,11 @@ def run_intervention_analysis(model, dataset, device, n_samples=100):
     means_intervention = [np.mean(df.iloc[:, i]) for i in range(mu.shape[1])]
     
     diff_mean = mean_recon_sample - mean_recon_mean
-    ratio_per_dim = [(mean_recon_sample - means_intervention[i]) / diff_mean for i in range(len(means_intervention))]
+    
+    # Avoid division by zero - if diff is very small, set ratios to 0
+    if abs(diff_mean) < 1e-10:
+        ratio_per_dim = [0.0] * len(means_intervention)
+    else:
+        ratio_per_dim = [(mean_recon_sample - means_intervention[i]) / diff_mean for i in range(len(means_intervention))]
     
     return mean_recon_sample, mean_recon_mean, means_intervention, ratio_per_dim 

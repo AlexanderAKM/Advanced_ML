@@ -197,7 +197,7 @@ def train_and_save_model(model, train_loader, device, save_path, epochs=10, lr=1
     
     for epoch in range(1, epochs + 1):
         current_beta = min(1.0, epoch / epochs) if beta == "warmup" else beta
-        avg_loss, avg_recon, avg_kld = train(epoch, model, train_loader, device, optimizer, loss_function, current_beta, verbose)
+        avg_loss, avg_recon, avg_kld = train(epoch, model, train_loader, device, optimizer, loss_function, current_beta)
         if scheduler:
             scheduler.step(avg_loss)
     
