@@ -6,7 +6,8 @@ import torch.utils.data
 from torchvision import datasets, transforms
 import numpy as np
 
-from vae_utils import VAE, ConvVAE, train_and_save_model
+from vae.vae_models import VAE, ConvVAE
+from vae.vae_training import train_and_save_model
 from utils import plot_example, analyze_dataset_diversity
 from causality import run_intervention_analysis
 from experiment import run_full_experiment
