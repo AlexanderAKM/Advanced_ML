@@ -78,8 +78,8 @@ def process_dataset(name, dataset_fn, device, batch_size, epochs, n_diversity, n
 
     # 1. Diversity
     print("[1/3] Computing diversity...")
-    diversity = analyze_dataset_diversity(train_ds, device=device, n_samples=n_diversity)
-    print(f"      Diversity: {diversity:.6f}")
+    diversity, var_diversity = analyze_dataset_diversity(train_ds, device=device, n_samples=n_diversity)
+    print(f"      Diversity: {diversity:.6f} and var_diversity: {var_diversity:.6f}")
 
     # 2. Training
     print("[2/3] Training VAE model...")
@@ -104,6 +104,7 @@ def process_dataset(name, dataset_fn, device, batch_size, epochs, n_diversity, n
     return {
         "Dataset": name,
         "Diversity": diversity,
+        "Var_diversity": var_diversity,
         "Recon_Sample": mean_sample,
         "Recon_Mean": mean_mean,
         "Recon_Diff": mean_sample - mean_mean,

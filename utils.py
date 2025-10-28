@@ -65,4 +65,4 @@ def analyze_dataset_diversity(dataset, device='cuda', n_samples=1000):
     distances = 1 - similarity_matrix[upper_tri]
     
     # Return diversity score (mean distance)
-    return float(np.mean(distances))
+    return float(np.mean(distances)), float(np.var(distances))
