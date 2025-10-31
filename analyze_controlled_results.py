@@ -38,15 +38,21 @@ def create_summary_plots(df):
     """Create comprehensive visualization of results."""
     # Create summary with mean and std
     summary = df.groupby(['Dataset', 'Base_Dataset', 'N_Classes', 'Samples_Per_Class']).agg({
-        'Diversity': 'first',
+        'Diversity': ['mean', 'std'],  # Changed from 'first' to get mean/std
         'Ratio_Sum': ['mean', 'std'],
         'Significant_Dims': ['mean', 'std'],
         'Recon_Diff': ['mean', 'std'],
         'Intervention_Variance': ['mean', 'std']
     }).reset_index()
     
-    # Flatten column names
-    summary.columns = ['_'.join(col).strip('_') if col[1] else col[0] for col in summary.columns]
+    # Flatten column names - handle multi-level properly
+    new_cols = []
+    for col in summary.columns:
+        if col[1] == '':  # No aggregation (groupby keys)
+            new_cols.append(col[0])
+        else:  # Has aggregation
+            new_cols.append(f"{col[0]}_{col[1]}")
+    summary.columns = new_cols
     
     # Create figure with subplots
     fig = plt.figure(figsize=(16, 12))
@@ -55,9 +61,10 @@ def create_summary_plots(df):
     plt.subplot(3, 3, 1)
     for base in summary['Base_Dataset'].unique():
         data = summary[summary['Base_Dataset'] == base]
-        plt.plot(data['N_Classes'], data['Diversity'], 'o-', label=base, markersize=8)
+        plt.errorbar(data['N_Classes'], data['Diversity_mean'], yerr=data['Diversity_std'],
+                    fmt='o-', label=base, markersize=8, capsize=5)
     plt.xlabel('Number of Classes')
-    plt.ylabel('Diversity (ResNet18 embeddings)')
+    plt.ylabel('Diversity (SSIM dissimilarity)')
     plt.title('Diversity vs Number of Classes')
     plt.legend()
     plt.grid(True, alpha=0.3)
@@ -66,7 +73,8 @@ def create_summary_plots(df):
     plt.subplot(3, 3, 2)
     for base in summary['Base_Dataset'].unique():
         data = summary[summary['Base_Dataset'] == base]
-        plt.errorbar(data['Diversity'], data['Ratio_Sum_mean'], yerr=data['Ratio_Sum_std'],
+        plt.errorbar(data['Diversity_mean'], data['Ratio_Sum_mean'], 
+                    xerr=data['Diversity_std'], yerr=data['Ratio_Sum_std'],
                     fmt='o-', label=base, markersize=8, capsize=5)
     plt.xlabel('Diversity')
     plt.ylabel('Ratio Sum (mean ± std)')
@@ -78,7 +86,8 @@ def create_summary_plots(df):
     plt.subplot(3, 3, 3)
     for base in summary['Base_Dataset'].unique():
         data = summary[summary['Base_Dataset'] == base]
-        plt.errorbar(data['Diversity'], data['Significant_Dims_mean'], yerr=data['Significant_Dims_std'],
+        plt.errorbar(data['Diversity_mean'], data['Significant_Dims_mean'], 
+                    xerr=data['Diversity_std'], yerr=data['Significant_Dims_std'],
                     fmt='o-', label=base, markersize=8, capsize=5)
     plt.xlabel('Diversity')
     plt.ylabel('Significant Dims (mean ± std)')
@@ -90,7 +99,8 @@ def create_summary_plots(df):
     plt.subplot(3, 3, 4)
     for base in summary['Base_Dataset'].unique():
         data = summary[summary['Base_Dataset'] == base]
-        plt.errorbar(data['Diversity'], data['Recon_Diff_mean'], yerr=data['Recon_Diff_std'],
+        plt.errorbar(data['Diversity_mean'], data['Recon_Diff_mean'], 
+                    xerr=data['Diversity_std'], yerr=data['Recon_Diff_std'],
                     fmt='o-', label=base, markersize=8, capsize=5)
     plt.xlabel('Diversity')
     plt.ylabel('Recon Diff (mean ± std)')
@@ -126,7 +136,8 @@ def create_summary_plots(df):
     plt.subplot(3, 3, 7)
     for base in summary['Base_Dataset'].unique():
         data = summary[summary['Base_Dataset'] == base]
-        plt.errorbar(data['Diversity'], data['Intervention_Variance_mean'], yerr=data['Intervention_Variance_std'],
+        plt.errorbar(data['Diversity_mean'], data['Intervention_Variance_mean'], 
+                    xerr=data['Diversity_std'], yerr=data['Intervention_Variance_std'],
                     fmt='o-', label=base, markersize=8, capsize=5)
     plt.xlabel('Diversity')
     plt.ylabel('Intervention Variance (mean ± std)')
@@ -173,7 +184,7 @@ def print_correlations(df):
     """Print correlation analysis."""
     # Compute per-dataset averages for correlation
     avg_df = df.groupby('Dataset').agg({
-        'Diversity': 'first',
+        'Diversity': 'mean',
         'N_Classes': 'first',
         'Ratio_Sum': 'mean',
         'Significant_Dims': 'mean',
@@ -184,15 +195,18 @@ def print_correlations(df):
     print("\n" + "="*80)
     print("CORRELATIONS (averaged over runs)")
     print("="*80)
+    print("NOTE: Diversity computed using SSIM (Structural Similarity Index)")
+    print("      Higher diversity = more structurally different images")
+    print("="*80)
     
     metrics = ['Ratio_Sum', 'Significant_Dims', 'Recon_Diff', 'Intervention_Variance']
     
-    print("\nDiversity correlations:")
+    print("\nDiversity (SSIM-based) correlations:")
     for metric in metrics:
         corr = avg_df['Diversity'].corr(avg_df[metric])
         print(f"  Diversity vs {metric:25s}: {corr:7.4f}")
     
-    print("\nN_Classes correlations:")
+    print("\nN_Classes correlations [USE THESE - GROUND TRUTH]:")
     for metric in metrics:
         corr = avg_df['N_Classes'].corr(avg_df[metric])
         print(f"  N_Classes vs {metric:25s}: {corr:7.4f}")
@@ -211,7 +225,13 @@ def main():
     print("\n" + "="*80)
     print("DATASET CONFIGURATIONS")
     print("="*80)
-    dataset_info = df.groupby('Dataset').first()[['Base_Dataset', 'N_Classes', 'Samples_Per_Class', 'Total_Samples', 'Diversity']]
+    dataset_info = df.groupby('Dataset').agg({
+        'Base_Dataset': 'first',
+        'N_Classes': 'first',
+        'Samples_Per_Class': 'first',
+        'Total_Samples': 'first',
+        'Diversity': 'mean'
+    })
     print(dataset_info.to_string())
     
     # Print correlations

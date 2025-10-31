@@ -46,9 +46,12 @@ def run_intervention_analysis(model, dataset, device, n_samples=100):
     # Limit n_samples to dataset size
     n_samples = min(n_samples, len(dataset))
     
-    for i in range(n_samples):
-        # Get image using standard dataset indexing (works for all PyTorch datasets)
-        image, _ = dataset[i]
+    rng = np.random.RandomState(42)
+    indices = rng.choice(len(dataset), size=n_samples, replace=False)
+    
+    for idx in indices:
+        # Get image using random sampling, not sequential
+        image, _ = dataset[idx]
         image = image.unsqueeze(0).to(device)
         
         recon_sample_image, z, mu, logvar = model(image)

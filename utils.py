@@ -4,6 +4,8 @@ import torch.nn.functional as F
 from torchvision import models, transforms
 import numpy as np
 from tqdm import tqdm
+from skimage.metrics import structural_similarity as ssim
+
 
 def plot_example(dataset, device, model):
 
@@ -33,36 +35,39 @@ def plot_example(dataset, device, model):
     plt.show()
 
 
-def analyze_dataset_diversity(dataset, device='cuda', n_samples=1000):
-    """Compute dataset diversity using ResNet18 embeddings and cosine distance."""
-    # Load ResNet18 (pretrained, remove final classification layer)
-    base_model = models.resnet18(pretrained=True)
-    model = torch.nn.Sequential(*list(base_model.children())[:-1]).to(device).eval()
+def analyze_dataset_diversity(dataset, device='cuda', n_samples=1000, seed=2018):
+    """Compute dataset diversity using SSIM (Structural Similarity Index).
     
-    # ImageNet normalization - these are the RGB channel statistics from ImageNet dataset
-    # ResNet18 was pretrained with these values, so we must use them regardless of our dataset
-    normalize = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+    SSIM measures structural similarity between images. We compute pairwise
+    dissimilarity (1 - SSIM) and return the mean as diversity score.
+    Higher diversity = more structurally different images.
+    """
     
-    # Extract embeddings
-    embeddings = []
     n_samples = min(n_samples, len(dataset))
-    with torch.no_grad():
-        for i in tqdm(range(n_samples), desc="Extracting embeddings"):
-            img = dataset[i][0]
-            if img.shape[0] == 1:  # Convert grayscale to RGB
-                img = img.repeat(3, 1, 1)
-            img = F.interpolate(img.unsqueeze(0), size=(224, 224)).squeeze(0) # Needs a batch dim
-            img = normalize(img).unsqueeze(0).to(device)
-            emb = model(img).squeeze().cpu().numpy()
-            embeddings.append(emb)
+    rng = np.random.RandomState(seed)  # Fixed seed for reproducibility
+    indices = rng.choice(len(dataset), size=n_samples, replace=False)
     
-    embeddings = np.array(embeddings)
+    # Load images using random indices
+    images = []
+    for idx in tqdm(indices, desc="Loading images"):
+        img = dataset[idx][0].squeeze(0).numpy()
+        images.append(img)
     
-    # Compute pairwise cosine distances
-    embeddings_norm = F.normalize(torch.from_numpy(embeddings)) # Uses Euclidean norm over columns
-    similarity_matrix = torch.mm(embeddings_norm, embeddings_norm.t()).numpy()
-    upper_tri = np.triu_indices(n_samples, k=1) # Disregard main diagonal
-    distances = 1 - similarity_matrix[upper_tri]
+    # Compute pairwise SSIM dissimilarities
+    dissimilarities = []
+    total_pairs = (n_samples * (n_samples - 1)) // 2
     
-    # Return diversity score (mean distance)
-    return float(np.mean(distances)), float(np.var(distances))
+    with tqdm(total=total_pairs, desc="Computing SSIM diversity") as pbar:
+        for i in range(n_samples):
+            for j in range(i + 1, n_samples):
+                # SSIM ranges from -1 to 1, where 1 means identical
+                # We use data_range=1.0 since images are normalized to [0, 1]
+                sim = ssim(images[i], images[j], data_range=1.0)
+                dissimilarity = 1 - sim  # Convert to dissimilarity
+                dissimilarities.append(dissimilarity)
+                pbar.update(1)
+    
+    dissimilarities = np.array(dissimilarities)
+    
+    # Return mean dissimilarity (diversity) and variance
+    return float(np.mean(dissimilarities)), float(np.var(dissimilarities))

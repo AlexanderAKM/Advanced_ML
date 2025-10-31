@@ -6,7 +6,8 @@ Creates datasets with specific class/sample combinations:
 - 5 classes, 200 samples each
 - 10 classes, 100 samples each
 
-Trains models with fixed seed, then evaluates with 10 different random seeds.
+KEY: Samples datasets 10 times (different random draws), trains separate models,
+then runs intervention once per model to measure variance due to dataset composition.
 """
 
 import torch
@@ -19,7 +20,7 @@ import random
 from vae.vae_models import VAE
 from vae.vae_training import train_and_save_model
 from utils import analyze_dataset_diversity
-from causality import run_intervention_analysis
+from archive.causality import run_intervention_analysis
 
 
 class SubsetByClass(torch.utils.data.Dataset):
@@ -37,21 +38,20 @@ class SubsetByClass(torch.utils.data.Dataset):
         
         rng = np.random.RandomState(seed)
         targets = np.array(dataset.targets)
-        targets = np.array(dataset.labels)
         unique_classes = np.unique(targets)
-                selected_classes = rng.choice(unique_classes, size=n_classes, replace=False)
+        selected_classes = rng.choice(unique_classes, size=n_classes, replace=False)
         
         # For each selected class, sample indices
         self.indices = []
         for cls in selected_classes:
             cls_indices = np.where(targets == cls)[0]
-            # Sample without replacement
-            sampled_indices = rng.choice(cls_indices, size=min(samples_per_class, len(cls_indices)), replace=False)
+            sampled_indices = rng.choice(cls_indices, samples_per_class, replace=False)
             self.indices.extend(sampled_indices.tolist())
         
         self.indices = np.array(self.indices)
         
-        print(f"Created subset: {n_classes} classes × {samples_per_class} samples = {len(self.indices)} total samples")
+        print(f"    Created subset (seed={seed}): {n_classes} classes {list(selected_classes)} × {samples_per_class} samples = {len(self.indices)} total")
+        print(f"    First 10 indices: {self.indices[:10].tolist()}")
     
     def __len__(self):
         return len(self.indices)
@@ -60,131 +60,112 @@ class SubsetByClass(torch.utils.data.Dataset):
         return self.dataset[self.indices[idx]]
 
 
-def set_seed(seed):
+def set_seed(seed=2810):
     """Set random seeds for reproducibility."""
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
     np.random.seed(seed)
     random.seed(seed)
-    # Make CUDA operations deterministic
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
 
 
-def create_controlled_datasets(base_name, base_dataset_train, base_dataset_test, configs):
+def process_one_run(base_name, config, base_train, base_test, device, batch_size, epochs,
+                    n_diversity, n_intervention, threshold, dataset_seed, training_seed, run_idx):
     """
-    Create controlled subsets from a base dataset.
+    Process one run: create dataset, train model, evaluate.
     
     Args:
-        base_name: Name of base dataset (e.g., "MNIST")
-        base_dataset_train: Training dataset
-        base_dataset_test: Test dataset
-        configs: List of dicts with 'n_classes' and 'samples_per_class'
-    
-    Returns:
-        List of tuples: (name, train_subset, test_subset)
-    """
-    datasets = []
-    
-    for config in configs:
-        n_classes = config['n_classes']
-        samples_per_class = config['samples_per_class']
-        
-        name = f"{base_name}_{n_classes}c_{samples_per_class}s"
-        
-        # Use same seed for train/test to select same classes
-        train_subset = SubsetByClass(base_dataset_train, n_classes, samples_per_class, seed=42)
-        # For test, use fewer samples per class (proportional to train/test split)
-        test_samples = max(10, samples_per_class // 6)  # Roughly maintain 6:1 train/test ratio
-        test_subset = SubsetByClass(base_dataset_test, n_classes, test_samples, seed=42)
-        
-        datasets.append((name, train_subset, test_subset))
-    
-    return datasets
-
-
-def process_controlled_dataset(name, train_ds, test_ds, device, batch_size, epochs, 
-                               n_diversity, n_intervention, threshold, training_seed, n_eval_runs=10):
-    """
-    Run full pipeline for one controlled dataset with multiple evaluation runs.
-    
-    Args:
-        name: Dataset name
-        train_ds, test_ds: Train/test datasets
+        base_name: Base dataset name (e.g., "MNIST")
+        config: Dict with 'n_classes' and 'samples_per_class'
+        base_train, base_test: Full base datasets
         device: torch device
-        batch_size: batch size for training
-        epochs: number of training epochs
-        n_diversity: number of samples for diversity calculation
-        n_intervention: number of samples for intervention analysis
-        threshold: threshold for significant dimensions
-        training_seed: seed for model training (fixed)
-        n_eval_runs: number of evaluation runs with different seeds
+        batch_size, epochs: Training params
+        n_diversity, n_intervention, threshold: Evaluation params
+        dataset_seed: Seed for dataset sampling (varies per run)
+        training_seed: Seed for model training (fixed per run)
+        run_idx: Run index for logging
     
     Returns:
-        List of result dicts (one per evaluation run)
+        Dict with results
     """
-    print(f"\n{'─'*80}\nProcessing: {name}\n{'─'*80}")
+    n_classes = config['n_classes']
+    samples_per_class = config['samples_per_class']
+    dataset_name = f"{base_name}_{n_classes}c_{samples_per_class}s"
     
-    # 1. Diversity (computed once)
-    print("[1/4] Computing diversity...")
-    set_seed(training_seed)  # Use fixed seed for diversity calculation
-    diversity, var_diversity = analyze_dataset_diversity(train_ds, device=device, n_samples=min(n_diversity, len(train_ds)))
+    print(f"\n{'─'*80}")
+    print(f"{dataset_name} - Run {run_idx+1} (dataset_seed={dataset_seed}, training_seed={training_seed})")
+    print(f"{'─'*80}")
+    
+    # 1. Create dataset subset with this run's seed
+    print(f"[1/4] Creating dataset subset...")
+    train_ds = SubsetByClass(base_train, n_classes, samples_per_class, seed=dataset_seed)
+    test_samples = max(10, samples_per_class // 6)
+    test_ds = SubsetByClass(base_test, n_classes, test_samples, seed=dataset_seed)
+    
+    # 2. Compute diversity
+    print(f"[2/4] Computing diversity...")
+    set_seed(training_seed)
+    diversity, var_diversity = analyze_dataset_diversity(
+        train_ds, device=device, n_samples=min(n_diversity, len(train_ds))
+    )
     print(f"      Diversity: {diversity:.6f}, Var: {var_diversity:.6f}")
     
-    # 2. Training (with fixed seed for deterministic training)
-    print(f"[2/4] Training VAE model (seed={training_seed})...")
+    # 3. Train model
+    print(f"[3/4] Training VAE...")
     set_seed(training_seed)
     train_loader = torch.utils.data.DataLoader(train_ds, batch_size=batch_size, shuffle=True)
     
     model = VAE(28).to(device)
-    model_path = f"models/controlled_{name.lower().replace(' ', '_')}_vae.pth"
-    model = train_and_save_model(model, train_loader, device, model_path, epochs=epochs, loss_function="bce")
+    model_path = f"models/controlled_{dataset_name.lower()}_run{run_idx}_vae.pth"
+    model = train_and_save_model(model, train_loader, device, model_path, 
+                                 epochs=epochs, loss_function="bce")
     
-    # 3. Intervention Analysis (run multiple times with different seeds)
-    print(f"[3/4] Running intervention analysis {n_eval_runs} times with different seeds...")
+    # 4. Run intervention analysis (once, with fixed seed)
+    print(f"[4/4] Running intervention analysis...")
+    set_seed(training_seed)
+    mean_sample, mean_mean, means_intervention, ratios = run_intervention_analysis(
+        model, test_ds, device, n_samples=min(n_intervention, len(test_ds))
+    )
     
-    results = []
-    for run_idx in range(n_eval_runs):
-        eval_seed = training_seed + 1000 + run_idx  # Different seed for each run
-        set_seed(eval_seed)
-        
-        print(f"      Run {run_idx+1}/{n_eval_runs} (seed={eval_seed})...", end=' ')
-        
-        mean_sample, mean_mean, means_intervention, ratios = run_intervention_analysis(
-            model, test_ds, device, n_samples=min(n_intervention, len(test_ds))
-        )
-        
-        # Calculate summary statistics
-        ratio_sum = sum(ratios)
-        significant_dims = sum(r > threshold for r in ratios)
-        ratio_variance = np.var(means_intervention)
-        
-        print(f"Ratio_Sum: {ratio_sum:.4f}, Sig_Dims: {significant_dims}")
-        
-        results.append({
-            "Dataset": name,
-            "Run": run_idx,
-            "Eval_Seed": eval_seed,
-            "Diversity": diversity,
-            "Var_Diversity": var_diversity,
-            "Recon_Sample": mean_sample,
-            "Recon_Mean": mean_mean,
-            "Recon_Diff": mean_sample - mean_mean,
-            "Ratio_Sum": ratio_sum,
-            "Significant_Dims": significant_dims,
-            "Intervention_Variance": ratio_variance,
-        })
+    ratio_sum = sum(ratios)
+    significant_dims = sum(r > threshold for r in ratios)
+    ratio_variance = np.var(means_intervention)
     
-    print(f"[4/4] Completed {n_eval_runs} evaluation runs for {name}")
+    print(f"      Ratio_Sum: {ratio_sum:.4f}, Significant_Dims: {significant_dims}")
     
-    return results
+    return {
+        "Dataset": dataset_name,
+        "Base_Dataset": base_name,
+        "N_Classes": n_classes,
+        "Samples_Per_Class": samples_per_class,
+        "Run": run_idx,
+        "Dataset_Seed": dataset_seed,
+        "Training_Seed": training_seed,
+        "Diversity": diversity,
+        "Var_Diversity": var_diversity,
+        "Recon_Sample": mean_sample,
+        "Recon_Mean": mean_mean,
+        "Recon_Diff": mean_sample - mean_mean,
+        "Ratio_Sum": ratio_sum,
+        "Significant_Dims": significant_dims,
+        "Intervention_Variance": ratio_variance,
+    }
 
 
-def run_controlled_experiment(device, batch_size, epochs=10, n_diversity_samples=1000, 
-                              n_intervention_samples=100, threshold=0.075, 
-                              training_seed=42, n_eval_runs=10, data_dir="../data"):
+def run_controlled_experiment(device, batch_size, epochs=20, n_diversity_samples=1000, 
+                              n_intervention_samples=1000, threshold=0.075, 
+                              base_dataset_seed=2810, training_seed=2810, n_runs=10, 
+                              vary_dataset_seed=True, data_dir="../data"):
     """
-    Run controlled experiment on MNIST and FashionMNIST subsets.
+    Run controlled experiment with multiple dataset samples.
+    
+    For each configuration (1c, 5c, 10c) × (MNIST, FashionMNIST):
+      - Sample dataset n_runs times with different seeds (if vary_dataset_seed=True)
+      - Train separate model for each sample
+      - Evaluate each model once
+    
+    This measures variance due to which specific samples/classes are chosen.
     
     Args:
         device: torch device ('cuda' or 'cpu')
@@ -193,16 +174,25 @@ def run_controlled_experiment(device, batch_size, epochs=10, n_diversity_samples
         n_diversity_samples: samples for diversity calculation
         n_intervention_samples: samples for intervention analysis
         threshold: threshold for significant dimensions
-        training_seed: fixed seed for model training
-        n_eval_runs: number of evaluation runs with different seeds
+        base_dataset_seed: base seed for dataset sampling
+        training_seed: fixed seed for model training (same for all)
+        n_runs: number of runs per configuration
+        vary_dataset_seed: if True, vary dataset seed per run; if False, use same seed (for debugging)
         data_dir: directory for dataset downloads
     
     Returns:
-        DataFrame with all results (n_eval_runs rows per dataset)
+        DataFrame with all results
     """
-    print(f"\n{'='*80}\nControlled Diversity Experiment\n{'='*80}")
-    print(f"Training seed: {training_seed}")
-    print(f"Evaluation runs per dataset: {n_eval_runs}")
+    print(f"\n{'='*80}")
+    print(f"Controlled Diversity Experiment")
+    print(f"{'='*80}")
+    if vary_dataset_seed:
+        print(f"Strategy: Sample {n_runs} different datasets per configuration")
+        print(f"Base dataset seed: {base_dataset_seed} (varying: {base_dataset_seed} to {base_dataset_seed + n_runs - 1})")
+    else:
+        print(f"Strategy: FULLY DETERMINISTIC - same dataset/seeds for all {n_runs} runs")
+        print(f"Dataset seed (fixed): {base_dataset_seed}")
+    print(f"Training seed (fixed): {training_seed}")
     print(f"{'='*80}\n")
     
     # Load base datasets
@@ -214,37 +204,53 @@ def run_controlled_experiment(device, batch_size, epochs=10, n_diversity_samples
     
     # Define configurations
     configs = [
-        {'n_classes': 1, 'samples_per_class': 1000},
-        {'n_classes': 5, 'samples_per_class': 200},
-        {'n_classes': 10, 'samples_per_class': 100},
+        {'n_classes': 1, 'samples_per_class': 2000},
+        {'n_classes': 5, 'samples_per_class': 400},
+        {'n_classes': 10, 'samples_per_class': 200},
     ]
     
-    # Create controlled subsets
-    print("Creating controlled dataset subsets...")
-    controlled_datasets = []
-    controlled_datasets.extend(create_controlled_datasets("MNIST", mnist_train, mnist_test, configs))
-    controlled_datasets.extend(create_controlled_datasets("FashionMNIST", fmnist_train, fmnist_test, configs))
+    base_datasets = [
+        ("MNIST", mnist_train, mnist_test),
+        ("FashionMNIST", fmnist_train, fmnist_test),
+    ]
     
-    print(f"\nTotal datasets: {len(controlled_datasets)}")
+    print(f"Configurations: {len(configs)}")
+    print(f"Base datasets: {len(base_datasets)}")
+    print(f"Runs per configuration: {n_runs}")
+    print(f"Total runs: {len(configs) * len(base_datasets) * n_runs}")
     print("="*80)
     
-    # Process each dataset
+    # Run all combinations
     all_results = []
-    for name, train_ds, test_ds in controlled_datasets:
-        results = process_controlled_dataset(
-            name, train_ds, test_ds, device, batch_size, epochs,
-            n_diversity_samples, n_intervention_samples, threshold,
-            training_seed, n_eval_runs
-        )
-        all_results.extend(results)
+    for base_name, base_train, base_test in base_datasets:
+        for config in configs:
+            print(f"\n{'='*80}")
+            print(f"{base_name} - {config['n_classes']}c_{config['samples_per_class']}s")
+            print(f"{'='*80}")
+            
+            for run_idx in range(n_runs):
+                # Vary dataset seed per run (or keep fixed for reproducibility check)
+                dataset_seed = base_dataset_seed + run_idx if vary_dataset_seed else base_dataset_seed
+                
+                result = process_one_run(
+                    base_name, config, base_train, base_test, device, 
+                    batch_size, epochs, n_diversity_samples, n_intervention_samples,
+                    threshold, dataset_seed, training_seed, run_idx
+                )
+                all_results.append(result)
     
     # Create DataFrame
     df = pd.DataFrame(all_results)
     
     # Print summary statistics
-    print(f"\n{'='*80}\nSUMMARY STATISTICS (averaged over {n_eval_runs} runs)\n{'='*80}")
-    summary = df.groupby('Dataset').agg({
-        'Diversity': 'first',  # Same for all runs
+    print(f"\n{'='*80}")
+    if vary_dataset_seed:
+        print(f"SUMMARY STATISTICS (mean ± std over {n_runs} dataset samples)")
+    else:
+        print(f"SUMMARY STATISTICS ({n_runs} runs with IDENTICAL seeds - should have std ≈ 0)")
+    print(f"{'='*80}")
+    summary = df.groupby(['Dataset', 'Base_Dataset', 'N_Classes']).agg({
+        'Diversity': ['mean', 'std'],
         'Recon_Sample': ['mean', 'std'],
         'Recon_Mean': ['mean', 'std'],
         'Recon_Diff': ['mean', 'std'],
@@ -254,13 +260,12 @@ def run_controlled_experiment(device, batch_size, epochs=10, n_diversity_samples
     })
     print(summary.to_string())
     
-    # Save full results
+    # Save results
     csv_path = "controlled_experiment_results.csv"
     df.to_csv(csv_path, index=False)
     print(f"\n{'='*80}")
     print(f"Full results saved to {csv_path}")
     
-    # Save summary
     summary_path = "controlled_experiment_summary.csv"
     summary.to_csv(summary_path)
     print(f"Summary statistics saved to {summary_path}")
@@ -270,7 +275,6 @@ def run_controlled_experiment(device, batch_size, epochs=10, n_diversity_samples
 
 
 if __name__ == "__main__":
-    # Quick test
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Using device: {device}")
     
@@ -281,7 +285,7 @@ if __name__ == "__main__":
         n_diversity_samples=1000,
         n_intervention_samples=100,
         threshold=0.075,
+        base_dataset_seed=2810,
         training_seed=42,
-        n_eval_runs=10
+        n_runs=10
     )
-
