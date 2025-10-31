@@ -17,9 +17,29 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 EPOCHS = 10
 BATCH_SIZE = 256
 
+
 # %%
 # Run the full experiment (set epochs lower for quick testing, higher for real results)
 results_df = run_full_experiment(DEVICE, BATCH_SIZE, epochs=EPOCHS, n_diversity_samples=1000, n_intervention_samples=1000)
+
+# %%
+# CONTROLLED EXPERIMENT: MNIST & FashionMNIST with controlled class/sample combinations
+from controlled_experiment import run_controlled_experiment
+
+# This creates 6 datasets with controlled diversity:
+# - MNIST: 1 class (1000 samples), 5 classes (200 each), 10 classes (100 each)
+# - FashionMNIST: same combinations
+# Each model is trained with fixed seed, then evaluated 10 times with different seeds
+results_controlled, summary_controlled = run_controlled_experiment(
+    device=DEVICE,
+    batch_size=BATCH_SIZE,
+    epochs=EPOCHS,
+    n_diversity_samples=1000,
+    n_intervention_samples=100,
+    threshold=0.075,
+    training_seed=42,
+    n_eval_runs=10
+)
 
 
 
