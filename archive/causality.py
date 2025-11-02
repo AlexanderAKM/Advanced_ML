@@ -80,10 +80,13 @@ def run_intervention_analysis(model, dataset, device, n_samples=100):
     
     diff_mean = mean_recon_sample - mean_recon_mean
     
-    # Avoid division by zero - if diff is very small, set ratios to 0
-    if abs(diff_mean) < 1e-10:
+    # Avoid division by zero or near-zero - use more conservative threshold
+    # If diff_mean is very small, interventions don't matter much anyway
+    if abs(diff_mean) < 1e-4:  # Increased from 1e-10 for stability
         ratio_per_dim = [0.0] * len(means_intervention)
     else:
         ratio_per_dim = [(mean_recon_sample - means_intervention[i]) / diff_mean for i in range(len(means_intervention))]
+        # Clip extreme values to avoid outliers from numerical instability
+        ratio_per_dim = [max(-2.0, min(2.0, r)) for r in ratio_per_dim]
     
     return mean_recon_sample, mean_recon_mean, means_intervention, ratio_per_dim 

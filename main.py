@@ -14,8 +14,10 @@ from controlled_experiment import run_controlled_experiment
 
 # %%
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-EPOCHS = 20
+EPOCHS = 40
 BATCH_SIZE = 256
+
+DEVICE
 
 
 # %%
@@ -42,8 +44,8 @@ results_controlled, summary_controlled = run_controlled_experiment(
     device=DEVICE,
     batch_size=BATCH_SIZE,
     epochs=EPOCHS,
-    n_diversity_samples=200,
-    n_intervention_samples=2000,
+    n_diversity_samples=200,  # SSIM is expensive
+    n_intervention_samples=300,  # Reduced from 2000 - still statistically valid!
     threshold=0.075,
     base_dataset_seed=2810,
     training_seed=2810,

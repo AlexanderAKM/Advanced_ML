@@ -121,11 +121,12 @@ def process_one_run(base_name, config, base_train, base_test, device, batch_size
     model = train_and_save_model(model, train_loader, device, model_path, 
                                  epochs=epochs, loss_function="bce")
     
-    # 4. Run intervention analysis (once, with fixed seed)
-    print(f"[4/4] Running intervention analysis...")
+    # 4. Run intervention analysis on TRAINING set to measure latent structure
+    # (not generalization - we want to see how the model uses its latent space)
+    print(f"[4/4] Running intervention analysis on training set...")
     set_seed(training_seed)
     mean_sample, mean_mean, means_intervention, ratios = run_intervention_analysis(
-        model, test_ds, device, n_samples=min(n_intervention, len(test_ds))
+        model, train_ds, device, n_samples=min(n_intervention, len(train_ds))
     )
     
     ratio_sum = sum(ratios)
@@ -153,8 +154,8 @@ def process_one_run(base_name, config, base_train, base_test, device, batch_size
     }
 
 
-def run_controlled_experiment(device, batch_size, epochs=20, n_diversity_samples=1000, 
-                              n_intervention_samples=1000, threshold=0.075, 
+def run_controlled_experiment(device, batch_size, epochs=40, n_diversity_samples=200, 
+                              n_intervention_samples=500, threshold=0.075, 
                               base_dataset_seed=2810, training_seed=2810, n_runs=10, 
                               vary_dataset_seed=True, data_dir="../data"):
     """
@@ -203,10 +204,12 @@ def run_controlled_experiment(device, batch_size, epochs=20, n_diversity_samples
     fmnist_test = datasets.FashionMNIST(data_dir, train=False, download=True, transform=transform)
     
     # Define configurations
+    # Keep samples_per_class CONSTANT to isolate effect of diversity
+    # Total data increases with more classes (removes confound)
     configs = [
-        {'n_classes': 1, 'samples_per_class': 2000},
-        {'n_classes': 5, 'samples_per_class': 400},
-        {'n_classes': 10, 'samples_per_class': 200},
+        {'n_classes': 1, 'samples_per_class': 1000},   # 1000 total, low diversity
+        {'n_classes': 5, 'samples_per_class': 1000},   # 5000 total, medium diversity
+        {'n_classes': 10, 'samples_per_class': 1000},  # 10,000 total, high diversity
     ]
     
     base_datasets = [
@@ -281,11 +284,11 @@ if __name__ == "__main__":
     df, summary = run_controlled_experiment(
         device=device,
         batch_size=256,
-        epochs=10,
-        n_diversity_samples=1000,
-        n_intervention_samples=100,
+        epochs=40,  # More epochs for better convergence with more data
+        n_diversity_samples=200,  # SSIM is expensive
+        n_intervention_samples=500,
         threshold=0.075,
         base_dataset_seed=2810,
-        training_seed=42,
+        training_seed=2810,
         n_runs=10
     )
